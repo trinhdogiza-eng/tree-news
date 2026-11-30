@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tree Tin Tức</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%93%B0%3C/text%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f5f5f4; --card:#ffffff; --text:#1c1917; --muted:#78716c; --line:#e7e5e4;
+  --accent:#0f766e; --on-accent:#ffffff; --chip:#f0efed; --tr:#7c3aed; --tr-soft:#ede9fe;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#121212; --card:#1e1e1e; --text:#ececec; --muted:#a3a3a3; --line:#2e2e2e;
+    --accent:#2dd4bf; --on-accent:#042f2e; --chip:#2a2a2a; --tr:#c4b5fd; --tr-soft:#2e1065;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121212; --card:#1e1e1e; --text:#ececec; --muted:#a3a3a3; --line:#2e2e2e;
+  --accent:#2dd4bf; --on-accent:#042f2e; --chip:#2a2a2a; --tr:#c4b5fd; --tr-soft:#2e1065;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+.bar{max-width:1200px;margin:0 auto;display:flex;align-items:center;gap:8px;padding:10px 16px}
+.logo{font-weight:800;font-size:20px;color:var(--accent);white-space:nowrap}
+.search{flex:1;min-width:0}
+.search input{width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.icon-btn{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;line-height:1;white-space:nowrap;text-decoration:none;color:inherit}
+.icon-btn:hover{border-color:var(--accent)}
+.tabs{max-width:1200px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;padding:0 16px 10px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{border:0;background:var(--chip);border-radius:999px;padding:6px 14px;white-space:nowrap;font-size:14px}
+.tab.on{background:var(--accent);color:var(--on-accent);font-weight:600}
+main{max-width:1200px;margin:0 auto;padding:12px 16px 40px}
+.subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.sub{border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 11px;font-size:13px;color:var(--muted)}
+.sub.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.status{color:var(--muted);font-size:13px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;transition:transform .12s, box-shadow .12s}
+.card:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,0,0,.08)}
+.card img{width:100%;aspect-ratio:16/9;object-fit:cover;background:var(--chip);display:block}
+.card .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.meta{font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.src{color:var(--accent);font-weight:600}
+.badge{background:var(--tr-soft);color:var(--tr);border-radius:6px;padding:0 6px;font-weight:600;font-size:11px}
+.card h3{margin:0;font-size:17px;line-height:1.35}
+.card p{margin:0;color:var(--muted);font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card.read h3{color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:60px 16px}
+.more{display:block;margin:20px auto;padding:10px 20px}
+.more[hidden]{display:none}
+@media (max-width:640px){
+  .grid{grid-template-columns:1fr;gap:10px}
+  .card{flex-direction:row}
+  .card img{width:110px;min-width:110px;aspect-ratio:1/1;height:auto}
+  .card .body{padding:10px 12px}
+  .card h3{font-size:15px}
+  .card p{-webkit-line-clamp:2;font-size:13px}
+  .logo{font-size:18px}
+  .hide-sm{display:none}
+}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:none}
+.overlay.show{display:block}
+.panel{position:fixed;z-index:60;background:var(--card);display:none;flex-direction:column}
+.panel.show{display:flex}
+.reader{inset:0;margin:auto;max-width:760px;width:100%;height:100%}
+@media (min-width:800px){.reader{top:24px;bottom:24px;height:auto;border-radius:16px}}
+.panel-head{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);padding-top:calc(10px + env(safe-area-inset-top))}
+@media (min-width:800px){.panel-head{padding-top:10px}}
+.panel-head .t{flex:1;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.panel-body{overflow-y:auto;padding:20px 20px calc(40px + env(safe-area-inset-bottom));flex:1;-webkit-overflow-scrolling:touch}
+.article h1{font-size:26px;line-height:1.3;margin:0 0 8px}
+.article .lead{font-weight:600}
+.article p{font-size:18px;line-height:1.7;margin:0 0 14px}
+.article h2,.article h3{margin:22px 0 10px}
+.article img{max-width:100%;height:auto;border-radius:8px;margin:8px 0;display:block}
+.article .cap{font-size:14px;color:var(--muted);margin:-4px 0 16px}
+.trbar{display:flex;align-items:center;gap:8px;background:var(--tr-soft);color:var(--tr);border-radius:10px;padding:8px 12px;font-size:14px;margin:0 0 16px}
+.trbar button{margin-left:auto;border:1px solid currentColor;background:transparent;color:inherit;border-radius:8px;padding:3px 10px;font-size:13px}
+.settings{inset:0;margin:auto;max-width:600px;width:100%;height:100%}
+@media (min-width:640px){.settings{top:40px;bottom:auto;height:auto;max-height:calc(100% - 80px);border-radius:16px}}
+.cat{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.cat-head{display:flex;align-items:center;gap:8px;font-weight:700}
+.cat-head span{flex:1}
+.src-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);margin-top:8px}
+.src-row .info{flex:1;min-width:0}
+.src-row .url{font-size:12px;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.small{padding:5px 8px;font-size:13px}
+.form{display:flex;flex-direction:column;gap:8px;margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+.form input,.form select{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.form label{display:flex;gap:8px;align-items:center;font-size:14px}
+.primary{background:var(--accent);color:var(--on-accent);border:0;border-radius:10px;padding:10px 14px;font-weight:600}
+.hint{font-size:13px;color:var(--muted)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
+@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo">📰 Tin tức</div>
+    <div class="search"><input id="q" type="search" placeholder="Tìm trong tin..."></div>
+    <button class="icon-btn" id="btnRefresh" title="Tải lại">⟳<span class="hide-sm"> Tải lại</span></button>
+    <button class="icon-btn" id="btnTheme" title="Sáng / tối">◐</button>
+    <a class="icon-btn" href="https://app.dvt-treebook.com/" title="Về Tree Ebook">📚<span class="hide-sm"> Tree Ebook</span></a>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+
+<main>
+  <div class="subtabs" id="subtabs"></div>
+  <p class="status" id="status"></p>
+  <div class="grid" id="grid"></div>
+  <button class="icon-btn more" id="btnMore" hidden>Xem thêm</button>
+</main>
+
+<div class="overlay" id="overlay"></div>
+
+<section class="panel reader" id="reader">
+  <div class="panel-head">
+    <button class="icon-btn" id="rClose">←</button>
+    <div class="t" id="rSrc"></div>
+    <a class="icon-btn" id="rOrig" target="_blank" rel="noopener">Trang gốc ↗</a>
+  </div>
+  <div class="panel-body" id="rScroll"><div class="article" id="rBody"></div></div>
+</section>
+
+
+<script src="app.js"></script>
+</body>
+</html>

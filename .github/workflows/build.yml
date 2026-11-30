@@ -1,0 +1,63 @@
+name: Cap nhat tin
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cai thu vien
+        run: pip install feedparser beautifulsoup4
+
+      - name: Lay bo nho tam (bai da tai, ban dich)
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: news-cache-${{ github.run_id }}
+          restore-keys: news-cache-
+
+      - name: Lay tin va dich
+        run: python build.py
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      # GitHub turns off scheduled runs after 60 days without commits: keep it alive
+      - name: Giu lich chay
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $((now - last)) -gt 4320000 ]; then
+            git config user.name "tree-news-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Giu lich chay tu dong"
+            git push
+          fi

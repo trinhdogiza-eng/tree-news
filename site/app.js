@@ -1,0 +1,294 @@
+(() => {
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+
+let data = null;
+let readSet = new Set(store.get("tn_read", []));
+let activeCat = store.get("tn_tab", 0);
+let activeSrc = "";
+let shown = 30;
+const PAGE = 30;
+
+// ---------- theme ----------
+function applyTheme(t){ if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+applyTheme(store.get("tn_theme", null));
+$("btnTheme").onclick = () => {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const cur = document.documentElement.dataset.theme || (dark ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark";
+  applyTheme(next); store.set("tn_theme", next);
+};
+
+// ---------- translation in the browser (only for articles the server could not translate) ----------
+const trCache = new Map(Object.entries(store.get("tn_tr", {})));
+async function gtx(text){
+  const r = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+    body: new URLSearchParams({ q: text })
+  });
+  if (!r.ok) throw new Error("tr " + r.status);
+  const j = await r.json();
+  return (j[0] || []).map(x => x[0]).join("");
+}
+async function translateAll(texts){
+  const out = texts.map(t => trCache.get(t) || null);
+  const todo = [];
+  texts.forEach((t, i) => { if (!out[i] && t && t.trim()) todo.push(i); else if (!out[i]) out[i] = t; });
+  const chunks = []; let cur = [], len = 0;
+  for (const i of todo){
+    const t = texts[i].replace(/\s*\n\s*/g, " ");
+    if (len + t.length > 1800 && cur.length){ chunks.push(cur); cur = []; len = 0; }
+    cur.push(i); len += t.length + 1;
+  }
+  if (cur.length) chunks.push(cur);
+  let idx = 0;
+  async function worker(){
+    while (idx < chunks.length){
+      const ch = chunks[idx++];
+      try {
+        const res = (await gtx(ch.map(i => texts[i].replace(/\s*\n\s*/g, " ")).join("\n"))).split("\n");
+        if (res.length === ch.length) ch.forEach((i, k) => { out[i] = res[k].trim(); trCache.set(texts[i], out[i]); });
+        else for (const i of ch){ try { out[i] = (await gtx(texts[i])).trim(); trCache.set(texts[i], out[i]); } catch { out[i] = texts[i]; } }
+      } catch { ch.forEach(i => out[i] = out[i] || texts[i]); }
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
+  store.set("tn_tr", Object.fromEntries([...trCache.entries()].slice(-600)));
+  return out;
+}
+
+// ---------- data ----------
+async function loadData(manual){
+  const st = $("status");
+  if (!data){
+    const cached = store.get("tn_data", null);
+    if (cached){ data = cached; renderTabs(); render(); }
+  }
+  st.innerHTML = '<span class="spin"></span> Đang tải tin...';
+  try {
+    const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    store.set("tn_data", data);
+  } catch {
+    if (!data){ st.textContent = "Không tải được tin. Hãy kiểm tra mạng rồi bấm Tải lại."; return; }
+  }
+  if (activeCat >= data.cats.length) activeCat = 0;
+  renderTabs(); render(); setStatus(manual);
+}
+function setStatus(manual){
+  if (!data) return;
+  const g = new Date(data.generated);
+  const mins = Math.round((Date.now() - data.generated) / 60000);
+  let s = `Cập nhật lúc ${g.toLocaleTimeString("vi-VN", {hour:"2-digit", minute:"2-digit"})}`;
+  if (mins > 90) s += ` (${ago(data.generated)})`;
+  s += ` · ${filtered().length} tin · tin mới tự cập nhật khoảng 30 phút một lần`;
+  $("status").textContent = s;
+}
+
+// ---------- render ----------
+function ago(t){
+  if (!t) return "";
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return "vừa xong";
+  if (m < 60) return m + " phút trước";
+  const h = Math.round(m / 60);
+  if (h < 24) return h + " giờ trước";
+  return new Date(t).toLocaleDateString("vi-VN");
+}
+
+function renderTabs(){
+  const tabs = $("tabs"); tabs.innerHTML = "";
+  data.cats.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.className = "tab" + (i === activeCat ? " on" : "");
+    b.textContent = c.name;
+    b.onclick = () => { activeCat = i; activeSrc = ""; shown = PAGE; store.set("tn_tab", i); renderTabs(); render(); setStatus(); window.scrollTo({ top: 0 }); };
+    tabs.appendChild(b);
+    if (i === activeCat) setTimeout(() => b.scrollIntoView({ block: "nearest", inline: "nearest" }), 0);
+  });
+  const sub = $("subtabs"); sub.innerHTML = "";
+  const srcs = data.cats[activeCat].sources;
+  if (srcs.length > 1){
+    ["", ...srcs].forEach(k => {
+      const b = document.createElement("button");
+      b.className = "sub" + (activeSrc === k ? " on" : "");
+      b.textContent = k || "Tất cả";
+      b.onclick = () => { activeSrc = k; shown = PAGE; renderTabs(); render(); setStatus(); };
+      sub.appendChild(b);
+    });
+  }
+}
+
+function filtered(){
+  const q = $("q").value.trim().toLowerCase();
+  return data.cats[activeCat].items
+    .filter(x => !activeSrc || x.s === activeSrc)
+    .filter(x => !q || (x.t + " " + x.d + " " + (x.ot || "")).toLowerCase().includes(q));
+}
+
+function render(){
+  const grid = $("grid"); grid.innerHTML = "";
+  const list = filtered();
+  if (!list.length){
+    grid.innerHTML = '<div class="empty" style="grid-column:1/-1">Chưa có tin nào.</div>';
+    $("btnMore").hidden = true; return;
+  }
+  list.slice(0, shown).forEach(x => {
+    const c = document.createElement("article");
+    c.className = "card" + (readSet.has(x.l) ? " read" : "");
+    if (x.i){
+      const im = document.createElement("img");
+      im.loading = "lazy"; im.alt = ""; im.referrerPolicy = "no-referrer"; im.src = x.i;
+      im.onerror = () => im.remove();
+      c.appendChild(im);
+    }
+    const b = document.createElement("div"); b.className = "body";
+    const meta = document.createElement("div"); meta.className = "meta";
+    const s = document.createElement("span"); s.className = "src"; s.textContent = x.s;
+    meta.appendChild(s);
+    if (x.f){ const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = x.tr ? "Đã dịch" : "Tiếng Anh"; meta.appendChild(bd); }
+    const tm = document.createElement("span"); tm.textContent = ago(x.tm); meta.appendChild(tm);
+    const h = document.createElement("h3"); h.textContent = x.t;
+    const p = document.createElement("p"); p.textContent = x.d;
+    b.append(meta, h, p);
+    c.appendChild(b);
+    c.onclick = () => openReader(x, c);
+    grid.appendChild(c);
+  });
+  $("btnMore").hidden = list.length <= shown;
+  translateMissing(list.slice(0, shown));
+}
+
+// titles the server could not translate: translate them here, then redraw
+let trBusy = false;
+const trTried = new Set();
+async function translateMissing(list){
+  if (trBusy) return;
+  const need = list.filter(x => x.f && !x.tr && !trTried.has(x.l));
+  if (!need.length) return;
+  trBusy = true;
+  need.forEach(x => trTried.add(x.l));
+  let changed = false;
+  try {
+    const res = await translateAll(need.flatMap(x => [x.t, x.d]));
+    need.forEach((x, k) => {
+      if (res[2*k] && res[2*k] !== x.t){ x.ot = x.t; x.t = res[2*k]; x.d = res[2*k+1] || x.d; x.tr = 1; changed = true; }
+    });
+  } finally { trBusy = false; }
+  if (changed) render();
+}
+$("btnMore").onclick = () => { shown += PAGE; render(); };
+$("q").addEventListener("input", () => { shown = PAGE; render(); setStatus(); });
+$("btnRefresh").onclick = () => loadData(true);
+
+// ---------- reader ----------
+function showPanel(on){
+  $("reader").classList.toggle("show", on);
+  $("overlay").classList.toggle("show", on);
+  document.body.style.overflow = on ? "hidden" : "";
+}
+function closeReader(){ if ($("reader").classList.contains("show")){ showPanel(false); if (location.hash === "#doc") history.back(); } }
+$("overlay").onclick = closeReader;
+$("rClose").onclick = closeReader;
+window.addEventListener("popstate", () => { if ($("reader").classList.contains("show")) showPanel(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeReader(); });
+
+function renderParts(container, parts){
+  parts.forEach(p => {
+    if (p.t === "img"){
+      const im = document.createElement("img"); im.src = p.v; im.loading = "lazy"; im.referrerPolicy = "no-referrer";
+      im.onerror = () => im.remove(); container.appendChild(im);
+    } else {
+      const el = document.createElement(p.t === "cap" ? "p" : p.t);
+      if (p.t === "cap") el.className = "cap";
+      el.textContent = p.v; container.appendChild(el);
+    }
+  });
+}
+
+let readerToken = 0;
+async function openReader(x, card){
+  const token = ++readerToken;
+  readSet.add(x.l); store.set("tn_read", [...readSet].slice(-800));
+  if (card) card.classList.add("read");
+  $("rSrc").textContent = x.s;
+  $("rOrig").href = x.l;
+  const body = $("rBody"); body.innerHTML = "";
+  const h = document.createElement("h1"); h.textContent = x.t;
+  const m = document.createElement("div"); m.className = "meta"; m.style.marginBottom = "16px";
+  m.textContent = x.tm ? new Date(x.tm).toLocaleString("vi-VN") : "";
+  const lead = document.createElement("p"); lead.className = "lead"; lead.textContent = x.d;
+  const load = document.createElement("p"); load.className = "hint"; load.innerHTML = '<span class="spin"></span> Đang tải bài viết...';
+  body.append(h, m, lead, load);
+  showPanel(true);
+  if (location.hash !== "#doc") history.pushState(null, "", "#doc");
+  $("rScroll").scrollTop = 0;
+  try {
+    if (!x.c) throw new Error("no content");
+    const r = await fetch("a/" + x.a + ".json");
+    if (!r.ok) throw new Error(r.status);
+    const art = await r.json();
+    if (token !== readerToken) return;
+    const parts = art.parts;
+    const content = document.createElement("div");
+    if (x.f){
+      let vi = art.vi, failed = false;
+      if (!vi){
+        load.innerHTML = '<span class="spin"></span> Đang dịch bài sang tiếng Việt...';
+        const idx = parts.map((p, i) => p.t !== "img" ? i : -1).filter(i => i >= 0);
+        const res = await translateAll(idx.map(i => parts[i].v));
+        if (token !== readerToken) return;
+        vi = {}; idx.forEach((i, k) => vi[i] = res[k]);
+        failed = idx.filter(i => vi[i] === parts[i].v).length > idx.length / 2;
+      }
+      if (failed){
+        const bar = document.createElement("div"); bar.className = "trbar";
+        const lbl = document.createElement("span"); lbl.textContent = "Chưa dịch được (Google Dịch đang bận). Đang hiện bản tiếng Anh.";
+        const again = document.createElement("button"); again.textContent = "Thử dịch lại";
+        again.onclick = () => openReader(x, null);
+        bar.append(lbl, again);
+        renderParts(content, parts);
+        load.replaceWith(bar); body.appendChild(content);
+        return;
+      }
+      const viParts = parts.map((p, i) => vi[i] != null ? { ...p, v: vi[i] } : p);
+      const orig = document.createElement("div"); orig.hidden = true;
+      renderParts(content, viParts); renderParts(orig, parts);
+      const bar = document.createElement("div"); bar.className = "trbar";
+      const lbl = document.createElement("span"); lbl.textContent = "Bản dịch tự động từ tiếng Anh";
+      const tg = document.createElement("button"); tg.textContent = "Xem bản gốc";
+      tg.onclick = () => {
+        const showOrig = orig.hidden;
+        orig.hidden = !showOrig; content.hidden = showOrig;
+        h.textContent = showOrig ? (x.ot || x.t) : x.t;
+        lead.hidden = showOrig;
+        tg.textContent = showOrig ? "Xem bản dịch" : "Xem bản gốc";
+      };
+      bar.append(lbl, tg);
+      load.replaceWith(bar);
+      body.append(content, orig);
+    } else {
+      renderParts(content, parts);
+      load.replaceWith(content);
+    }
+    const firstP = content.querySelector("p");
+    const norm = t => (t || "").replace(/\s+/g, " ").replace(/\.{3}|…/g, "").trim().slice(0, 40).toLowerCase();
+    if (firstP && norm(x.d) && norm(firstP.textContent).startsWith(norm(x.d).slice(0, 30))) lead.remove();
+  } catch {
+    if (token !== readerToken) return;
+    load.textContent = "Bài này chưa có nội dung đầy đủ trong app. Bấm “Trang gốc ↗” để đọc trên trang báo.";
+  }
+}
+
+// refresh when coming back to the tab after a while
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && data && Date.now() - data.generated > 30 * 60000) loadData(false);
+});
+
+loadData(false);
+})();

@@ -1,0 +1,26 @@
+[
+  { "name": "🔥 Trang nhất", "sources": [
+    { "name": "Dân Trí", "url": "https://dantri.com.vn/rss/home.rss" },
+    { "name": "VnExpress", "url": "https://vnexpress.net/rss/tin-noi-bat.rss" } ] },
+  { "name": "🏛 Chính trị - Thời sự", "sources": [
+    { "name": "Dân Trí", "url": "https://dantri.com.vn/rss/thoi-su.rss" },
+    { "name": "VnExpress", "url": "https://vnexpress.net/rss/thoi-su.rss" } ] },
+  { "name": "⚽ Bóng đá", "sources": [
+    { "name": "24h", "url": "https://cdn.24h.com.vn/upload/rss/bongda.rss" } ] },
+  { "name": "📱 Công nghệ", "sources": [
+    { "name": "Tinh tế", "url": "https://tinhte.vn/rss" } ] },
+  { "name": "🤖 AI", "sources": [
+    { "name": "GenK AI", "url": "https://genk.vn/rss/ai.rss" },
+    { "name": "TechCrunch", "url": "https://techcrunch.com/category/artificial-intelligence/feed/", "tr": true },
+    { "name": "The Verge", "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "tr": true },
+    { "name": "MIT Tech Review", "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed", "tr": true } ] },
+  { "name": "🌍 Thế giới (dịch)", "sources": [
+    { "name": "The Guardian", "url": "https://www.theguardian.com/world/rss", "tr": true },
+    { "name": "Al Jazeera", "url": "https://www.aljazeera.com/xml/rss/all.xml", "tr": true },
+    { "name": "NPR", "url": "https://feeds.npr.org/1004/rss.xml", "tr": true } ] },
+  { "name": "💻 Công nghệ thế giới (dịch)", "sources": [
+    { "name": "The Verge", "url": "https://www.theverge.com/rss/index.xml", "tr": true },
+    { "name": "Wired", "url": "https://www.wired.com/feed/rss", "tr": true },
+    { "name": "TechCrunch", "url": "https://techcrunch.com/feed/", "tr": true },
+    { "name": "9to5Mac", "url": "https://9to5mac.com/feed/", "tr": true } ] }
+]
