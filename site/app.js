@@ -94,7 +94,7 @@ async function loadCat(i){
   if (!catItems[i]){
     const cached = store.get("tn_c" + i, null);
     if (cached){ catItems[i] = cached; if (i === activeCat) render(); }
-    $("status").innerHTML = '<span class="spin"></span> Đang tải tin...';
+    if (i === activeCat) $("status").innerHTML = '<span class="spin"></span> Đang tải tin...';
     try {
       const j = await fetchJSON(data.cats[i].file);
       catItems[i] = j.items;
@@ -104,6 +104,8 @@ async function loadCat(i){
     }
   }
   if (i === activeCat){ render(); setStatus(); }
+  else if (activeCat === 0) render();
+  if (i === 0 && activeCat === 0) homeSections().forEach(ci => { if (!catItems[ci]) loadCat(ci); });
 }
 function setStatus(){
   if (!data) return;
@@ -175,11 +177,64 @@ function filtered(){
     .filter(x => !q || (x.t + " " + x.d + " " + (x.ot || "")).toLowerCase().includes(q));
 }
 
+// Trang nhất: newest news of these categories first, in this order, then the hot news
+const HOME_SECTIONS = ["Công nghệ", "Bóng đá", "Xe", "Sức khoẻ"];
+const HOME_PER_SECTION = 4;
+function catIndexByLabel(label){
+  return data ? data.cats.findIndex(c => c.name.replace(/^\S+\s+/, "") === label) : -1;
+}
+function homeSections(){
+  return HOME_SECTIONS.map(catIndexByLabel).filter(i => i > 0);
+}
+
+function makeCard(x){
+  const c = document.createElement("article");
+  c.className = "card" + (readSet.has(x.l) ? " read" : "");
+  if (x.i){
+    const im = document.createElement("img");
+    im.loading = "lazy"; im.alt = ""; im.referrerPolicy = "no-referrer"; im.src = x.i;
+    im.onerror = () => im.remove();
+    c.appendChild(im);
+  }
+  const b = document.createElement("div"); b.className = "body";
+  const meta = document.createElement("div"); meta.className = "meta";
+  const s = document.createElement("span"); s.className = "src"; s.textContent = x.s;
+  meta.appendChild(s);
+  if (x.f){ const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = x.tr ? "Đã dịch" : "Tiếng Anh"; meta.appendChild(bd); }
+  const tm = document.createElement("span"); tm.textContent = ago(x.tm); meta.appendChild(tm);
+  const h = document.createElement("h3"); h.textContent = x.t;
+  const p = document.createElement("p"); p.textContent = x.d;
+  b.append(meta, h, p);
+  c.appendChild(b);
+  c.onclick = () => openReader(x, c);
+  return c;
+}
+function sectionHead(text, onMore){
+  const h = document.createElement("div"); h.className = "sec";
+  const t = document.createElement("span"); t.textContent = text;
+  h.appendChild(t);
+  if (onMore){ const m = document.createElement("button"); m.textContent = "Xem tất cả ›"; m.onclick = onMore; h.appendChild(m); }
+  return h;
+}
+
 function render(){
   const grid = $("grid"); grid.innerHTML = "";
   if (!catItems[activeCat]){ $("btnMore").hidden = true; return; }
   const list = filtered();
-  if (!list.length){
+  const home = activeCat === 0 && !activeSrc && !$("q").value.trim();
+  const shownCards = [];
+  if (home){
+    homeSections().forEach(ci => {
+      const items = (catItems[ci] || []).filter(x => !onlyUnread || !readSet.has(x.l)).slice(0, HOME_PER_SECTION);
+      if (!items.length) return;
+      grid.appendChild(sectionHead(data.cats[ci].name, () => {
+        activeCat = ci; activeSrc = ""; shown = PAGE; store.set("tn_tab", ci); renderTabs(); render(); window.scrollTo({ top: 0 }); loadCat(ci);
+      }));
+      items.forEach(x => { grid.appendChild(makeCard(x)); shownCards.push(x); });
+    });
+    if (list.length) grid.appendChild(sectionHead("🔥 Tin nóng"));
+  }
+  if (!list.length && !home){
     grid.innerHTML = '<div class="empty" style="grid-column:1/-1">' + ($("q").value.trim() ? "Không có tin nào khớp trong mục này." : onlyUnread ? "Bạn đã đọc hết tin trong mục này 🎉" : "Chưa có tin nào.") + '</div>';
     $("btnMore").hidden = true; return;
   }
@@ -191,29 +246,11 @@ function render(){
       const h2 = document.createElement("div"); h2.className = "day"; h2.textContent = dl;
       grid.appendChild(h2);
     }
-    const c = document.createElement("article");
-    c.className = "card" + (readSet.has(x.l) ? " read" : "");
-    if (x.i){
-      const im = document.createElement("img");
-      im.loading = "lazy"; im.alt = ""; im.referrerPolicy = "no-referrer"; im.src = x.i;
-      im.onerror = () => im.remove();
-      c.appendChild(im);
-    }
-    const b = document.createElement("div"); b.className = "body";
-    const meta = document.createElement("div"); meta.className = "meta";
-    const s = document.createElement("span"); s.className = "src"; s.textContent = x.s;
-    meta.appendChild(s);
-    if (x.f){ const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = x.tr ? "Đã dịch" : "Tiếng Anh"; meta.appendChild(bd); }
-    const tm = document.createElement("span"); tm.textContent = ago(x.tm); meta.appendChild(tm);
-    const h = document.createElement("h3"); h.textContent = x.t;
-    const p = document.createElement("p"); p.textContent = x.d;
-    b.append(meta, h, p);
-    c.appendChild(b);
-    c.onclick = () => openReader(x, c);
-    grid.appendChild(c);
+    grid.appendChild(makeCard(x));
+    shownCards.push(x);
   });
   $("btnMore").hidden = list.length <= shown;
-  translateMissing(list.slice(0, shown));
+  translateMissing(shownCards);
 }
 
 // titles the server could not translate: translate them here, then redraw

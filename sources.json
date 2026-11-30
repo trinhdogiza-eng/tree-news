@@ -39,6 +39,23 @@
   ]
  },
  {
+  "name": "🚗 Xe",
+  "sources": [
+   {
+    "name": "VnExpress Xe",
+    "url": "https://vnexpress.net/rss/oto-xe-may.rss"
+   },
+   {
+    "name": "Dân Trí Xe",
+    "url": "https://dantri.com.vn/rss/o-to-xe-may.rss"
+   },
+   {
+    "name": "Thanh Niên Xe",
+    "url": "https://thanhnien.vn/rss/xe.rss"
+   }
+  ]
+ },
+ {
   "name": "🩺 Sức khoẻ",
   "sources": [
    {
