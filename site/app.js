@@ -180,7 +180,7 @@ function render(){
   if (!catItems[activeCat]){ $("btnMore").hidden = true; return; }
   const list = filtered();
   if (!list.length){
-    grid.innerHTML = '<div class="empty" style="grid-column:1/-1">' + (onlyUnread ? "Bạn đã đọc hết tin trong mục này 🎉" : "Chưa có tin nào.") + '</div>';
+    grid.innerHTML = '<div class="empty" style="grid-column:1/-1">' + ($("q").value.trim() ? "Không có tin nào khớp trong mục này." : onlyUnread ? "Bạn đã đọc hết tin trong mục này 🎉" : "Chưa có tin nào.") + '</div>';
     $("btnMore").hidden = true; return;
   }
   let lastDay = "";
@@ -235,7 +235,36 @@ async function translateMissing(list){
   if (changed) render();
 }
 $("btnMore").onclick = () => { shown += PAGE; render(); };
-$("q").addEventListener("input", () => { shown = PAGE; render(); setStatus(); });
+// ---------- search box: filter news, or open a web address like a browser ----------
+function asUrl(v){
+  v = v.trim();
+  if (!v || /\s/.test(v)) return null;
+  if (/^https?:\/\//i.test(v)) return v;
+  if (/^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(v)) return "https://" + v;
+  return null;
+}
+function updateHint(){
+  const v = $("q").value.trim(), hint = $("qHint");
+  if (!v){ hint.hidden = true; return; }
+  const url = asUrl(v);
+  if (url){
+    hint.href = url;
+    hint.textContent = "🌐 Mở trang " + url.replace(/^https?:\/\//i, "").replace(/\/$/, "") + "  ↗";
+  } else {
+    hint.href = "https://www.google.com/search?q=" + encodeURIComponent(v);
+    hint.textContent = "🔎 Tìm “" + v + "” trên Google  ↗";
+  }
+  hint.hidden = false;
+}
+$("q").addEventListener("input", () => { shown = PAGE; render(); setStatus(); updateHint(); });
+$("q").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const v = $("q").value.trim();
+  const url = asUrl(v);
+  if (url || (v && !filtered().length)) window.open($("qHint").href, "_blank", "noopener");
+  else $("q").blur();     // just close the phone keyboard and show the matching news
+});
 $("btnRefresh").onclick = () => loadData(true);
 
 // ---------- reader ----------
