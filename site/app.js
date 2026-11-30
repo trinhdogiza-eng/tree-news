@@ -373,5 +373,64 @@ document.addEventListener("visibilitychange", () => {
   else if (!document.hidden && onlyUnread && data) render();
 });
 
+// ---------- shortcuts to favourite websites (saved on this device) ----------
+const DEFAULT_LINKS = [
+  { n: "Google", u: "https://www.google.com" },
+  { n: "YouTube", u: "https://www.youtube.com" },
+  { n: "Facebook", u: "https://www.facebook.com" },
+  { n: "Zalo", u: "https://chat.zalo.me" },
+  { n: "Gmail", u: "https://mail.google.com" },
+  { n: "VnExpress", u: "https://vnexpress.net" },
+  { n: "Dân Trí", u: "https://dantri.com.vn" },
+  { n: "24h", u: "https://www.24h.com.vn" },
+  { n: "CafeF", u: "https://cafef.vn" },
+  { n: "Tinh tế", u: "https://tinhte.vn" },
+];
+let links = store.get("tn_links", null) || DEFAULT_LINKS.slice();
+let editing = false;
+function hostOf(u){ try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } }
+function renderLinks(){
+  const box = $("links"); box.innerHTML = "";
+  box.classList.toggle("editing", editing);
+  links.forEach((l, i) => {
+    const a = document.createElement("a");
+    a.className = "lk"; a.href = l.u; a.target = "_blank"; a.rel = "noopener"; a.title = l.u;
+    const ic = document.createElement("span"); ic.className = "ic";
+    const im = document.createElement("img"); im.alt = ""; im.loading = "lazy";
+    im.src = "https://www.google.com/s2/favicons?sz=64&domain=" + encodeURIComponent(hostOf(l.u));
+    im.onerror = () => { im.remove(); ic.textContent = (l.n || "?")[0].toUpperCase(); };
+    ic.appendChild(im);
+    const nm = document.createElement("span"); nm.textContent = l.n;
+    const x = document.createElement("b"); x.className = "x"; x.textContent = "✕";
+    a.append(ic, x, nm);
+    a.onclick = e => {
+      if (!editing) return;
+      e.preventDefault();
+      if (confirm("Xoá lối tắt " + l.n + "?")){ links.splice(i, 1); store.set("tn_links", links); renderLinks(); }
+    };
+    box.appendChild(a);
+  });
+  const add = document.createElement("button");
+  add.className = "lk"; add.type = "button";
+  add.innerHTML = '<span class="ic">＋</span><span>Thêm</span>';
+  add.onclick = () => { $("linkForm").hidden = false; $("lfName").focus(); };
+  const ed = document.createElement("button");
+  ed.className = "lk"; ed.type = "button";
+  ed.innerHTML = editing ? '<span class="ic">✓</span><span>Xong</span>' : '<span class="ic">✎</span><span>Sửa</span>';
+  ed.onclick = () => { editing = !editing; renderLinks(); };
+  box.append(add, ed);
+}
+$("linkForm").onsubmit = e => {
+  e.preventDefault();
+  let u = $("lfUrl").value.trim(); if (!u) return;
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  const n = $("lfName").value.trim() || hostOf(u);
+  links.push({ n, u }); store.set("tn_links", links);
+  $("lfName").value = ""; $("lfUrl").value = ""; $("linkForm").hidden = true;
+  renderLinks();
+};
+$("lfCancel").onclick = () => { $("linkForm").hidden = true; };
+renderLinks();
+
 loadData(false);
 })();

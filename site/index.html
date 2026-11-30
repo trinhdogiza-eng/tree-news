@@ -44,6 +44,20 @@ main{max-width:1200px;margin:0 auto;padding:12px 16px 40px}
 .sub.on{border-color:var(--accent);color:var(--accent);font-weight:600}
 .qhint{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--accent);border-radius:12px;color:var(--accent);font-weight:600;text-decoration:none;background:var(--card);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .qhint[hidden]{display:none}
+.links{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;margin:0 0 14px}
+.lk{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 4px;border-radius:12px;text-decoration:none;color:var(--text);font-size:12px;min-width:0;background:none;border:0;cursor:pointer}
+.lk:hover{background:var(--chip)}
+.lk .ic{width:40px;height:40px;border-radius:11px;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:700;font-size:17px;color:var(--accent)}
+.lk .ic img{width:26px;height:26px}
+.lk span:last-child{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lk .x{position:absolute;top:2px;right:8px;width:20px;height:20px;border-radius:50%;background:#dc2626;color:#fff;font-size:12px;line-height:20px;text-align:center;display:none}
+.links.editing .lk .x{display:block}
+.links.editing a.lk{animation:wig .25s infinite alternate}
+@keyframes wig{from{transform:rotate(-1.5deg)}to{transform:rotate(1.5deg)}}
+.link-form{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 14px}
+.link-form[hidden]{display:none}
+.link-form input{flex:1 1 140px;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+@media (max-width:640px){.links{display:flex;overflow-x:auto;gap:2px;margin:0 -16px 12px;padding:0 10px;scrollbar-width:none}.links::-webkit-scrollbar{display:none}.lk{flex:0 0 68px}}
 .sub-sep{width:1px;background:var(--line);margin:2px 4px}
 .day{grid-column:1/-1;font-weight:700;font-size:15px;margin:8px 0 -4px;color:var(--text)}
 .day:first-child{margin-top:0}
@@ -126,6 +140,13 @@ main{max-width:1200px;margin:0 auto;padding:12px 16px 40px}
 
 <main>
   <a class="qhint" id="qHint" target="_blank" rel="noopener" hidden></a>
+  <section class="links" id="links" aria-label="Lối tắt"></section>
+  <form class="link-form" id="linkForm" hidden>
+    <input id="lfName" placeholder="Tên (vd: Zalo)" maxlength="20">
+    <input id="lfUrl" placeholder="Địa chỉ (vd: chat.zalo.me)" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    <button class="primary" type="submit">Thêm</button>
+    <button class="icon-btn" type="button" id="lfCancel">Huỷ</button>
+  </form>
   <div class="subtabs" id="subtabs"></div>
   <p class="status" id="status"></p>
   <div class="grid" id="grid"></div>
