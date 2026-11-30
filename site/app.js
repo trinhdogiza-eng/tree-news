@@ -62,31 +62,58 @@ async function translateAll(texts){
 }
 
 // ---------- data ----------
+const catItems = {};      // category index -> items
+let onlyUnread = store.get("tn_unread", false);
+try { localStorage.removeItem("tn_data"); } catch {}
+
+async function fetchJSON(url){
+  const r = await fetch(url + "?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
 async function loadData(manual){
   const st = $("status");
   if (!data){
-    const cached = store.get("tn_data", null);
-    if (cached){ data = cached; renderTabs(); render(); }
+    const cached = store.get("tn_index", null);
+    if (cached){ data = cached; if (activeCat >= data.cats.length) activeCat = 0; catItems[activeCat] = store.get("tn_c" + activeCat, null); renderTabs(); render(); }
   }
   st.innerHTML = '<span class="spin"></span> Đang tải tin...';
   try {
-    const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
-    if (!r.ok) throw new Error(r.status);
-    data = await r.json();
-    store.set("tn_data", data);
+    const fresh = await fetchJSON("data.json");
+    if (!data || fresh.generated !== data.generated) for (const k in catItems) delete catItems[k];
+    data = fresh;
+    store.set("tn_index", data);
   } catch {
     if (!data){ st.textContent = "Không tải được tin. Hãy kiểm tra mạng rồi bấm Tải lại."; return; }
   }
   if (activeCat >= data.cats.length) activeCat = 0;
-  renderTabs(); render(); setStatus(manual);
+  renderTabs();
+  await loadCat(activeCat);
 }
-function setStatus(manual){
+async function loadCat(i){
+  if (!catItems[i]){
+    const cached = store.get("tn_c" + i, null);
+    if (cached){ catItems[i] = cached; if (i === activeCat) render(); }
+    $("status").innerHTML = '<span class="spin"></span> Đang tải tin...';
+    try {
+      const j = await fetchJSON(data.cats[i].file);
+      catItems[i] = j.items;
+      store.set("tn_c" + i, j.items);
+    } catch {
+      if (!catItems[i]) catItems[i] = [];
+    }
+  }
+  if (i === activeCat){ render(); setStatus(); }
+}
+function setStatus(){
   if (!data) return;
   const g = new Date(data.generated);
   const mins = Math.round((Date.now() - data.generated) / 60000);
   let s = `Cập nhật lúc ${g.toLocaleTimeString("vi-VN", {hour:"2-digit", minute:"2-digit"})}`;
   if (mins > 90) s += ` (${ago(data.generated)})`;
-  s += ` · ${filtered().length} tin · tin mới tự cập nhật khoảng 30 phút một lần`;
+  const all = catItems[activeCat] || [];
+  const unread = all.filter(x => !readSet.has(x.l)).length;
+  s += ` · ${filtered().length} tin · ${unread} tin chưa đọc · lưu tin ${data.keepDays || 5} ngày`;
   $("status").textContent = s;
 }
 
@@ -98,7 +125,16 @@ function ago(t){
   if (m < 60) return m + " phút trước";
   const h = Math.round(m / 60);
   if (h < 24) return h + " giờ trước";
-  return new Date(t).toLocaleDateString("vi-VN");
+  return new Date(t).toLocaleTimeString("vi-VN", {hour:"2-digit", minute:"2-digit"});
+}
+function dayLabel(t){
+  const d = new Date(t); d.setHours(0, 0, 0, 0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - d) / 86400000);
+  if (diff <= 0) return "Hôm nay";
+  if (diff === 1) return "Hôm qua";
+  const wd = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"][d.getDay()];
+  return `${wd}, ${d.getDate()}/${d.getMonth() + 1}`;
 }
 
 function renderTabs(){
@@ -107,17 +143,24 @@ function renderTabs(){
     const b = document.createElement("button");
     b.className = "tab" + (i === activeCat ? " on" : "");
     b.textContent = c.name;
-    b.onclick = () => { activeCat = i; activeSrc = ""; shown = PAGE; store.set("tn_tab", i); renderTabs(); render(); setStatus(); window.scrollTo({ top: 0 }); };
+    b.onclick = () => { activeCat = i; activeSrc = ""; shown = PAGE; store.set("tn_tab", i); renderTabs(); render(); window.scrollTo({ top: 0 }); loadCat(i); };
     tabs.appendChild(b);
     if (i === activeCat) setTimeout(() => b.scrollIntoView({ block: "nearest", inline: "nearest" }), 0);
   });
   const sub = $("subtabs"); sub.innerHTML = "";
+  const ur = document.createElement("button");
+  ur.className = "sub" + (onlyUnread ? " on" : "");
+  ur.textContent = onlyUnread ? "✓ Chưa đọc" : "Chưa đọc";
+  ur.title = "Chỉ hiện tin chưa đọc";
+  ur.onclick = () => { onlyUnread = !onlyUnread; store.set("tn_unread", onlyUnread); shown = PAGE; renderTabs(); render(); setStatus(); };
+  sub.appendChild(ur);
   const srcs = data.cats[activeCat].sources;
   if (srcs.length > 1){
+    const sep = document.createElement("span"); sep.className = "sub-sep"; sub.appendChild(sep);
     ["", ...srcs].forEach(k => {
       const b = document.createElement("button");
       b.className = "sub" + (activeSrc === k ? " on" : "");
-      b.textContent = k || "Tất cả";
+      b.textContent = k || "Tất cả báo";
       b.onclick = () => { activeSrc = k; shown = PAGE; renderTabs(); render(); setStatus(); };
       sub.appendChild(b);
     });
@@ -126,19 +169,28 @@ function renderTabs(){
 
 function filtered(){
   const q = $("q").value.trim().toLowerCase();
-  return data.cats[activeCat].items
+  return (catItems[activeCat] || [])
     .filter(x => !activeSrc || x.s === activeSrc)
+    .filter(x => !onlyUnread || !readSet.has(x.l))
     .filter(x => !q || (x.t + " " + x.d + " " + (x.ot || "")).toLowerCase().includes(q));
 }
 
 function render(){
   const grid = $("grid"); grid.innerHTML = "";
+  if (!catItems[activeCat]){ $("btnMore").hidden = true; return; }
   const list = filtered();
   if (!list.length){
-    grid.innerHTML = '<div class="empty" style="grid-column:1/-1">Chưa có tin nào.</div>';
+    grid.innerHTML = '<div class="empty" style="grid-column:1/-1">' + (onlyUnread ? "Bạn đã đọc hết tin trong mục này 🎉" : "Chưa có tin nào.") + '</div>';
     $("btnMore").hidden = true; return;
   }
+  let lastDay = "";
   list.slice(0, shown).forEach(x => {
+    const dl = dayLabel(x.tm);
+    if (dl !== lastDay){
+      lastDay = dl;
+      const h2 = document.createElement("div"); h2.className = "day"; h2.textContent = dl;
+      grid.appendChild(h2);
+    }
     const c = document.createElement("article");
     c.className = "card" + (readSet.has(x.l) ? " read" : "");
     if (x.i){
@@ -216,6 +268,7 @@ async function openReader(x, card){
   const token = ++readerToken;
   readSet.add(x.l); store.set("tn_read", [...readSet].slice(-800));
   if (card) card.classList.add("read");
+  setStatus();
   $("rSrc").textContent = x.s;
   $("rOrig").href = x.l;
   const body = $("rBody"); body.innerHTML = "";
@@ -288,6 +341,7 @@ async function openReader(x, card){
 // refresh when coming back to the tab after a while
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && data && Date.now() - data.generated > 30 * 60000) loadData(false);
+  else if (!document.hidden && onlyUnread && data) render();
 });
 
 loadData(false);

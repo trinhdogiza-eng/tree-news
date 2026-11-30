@@ -42,6 +42,8 @@ jobs:
 
       - name: Lay tin va dich
         run: python build.py
+        env:
+          SITE_URL: https://trinhdogiza-eng.github.io/tree-news
 
       - uses: actions/upload-pages-artifact@v3
         with:

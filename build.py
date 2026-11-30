@@ -22,6 +22,10 @@ OUT = os.path.join(ROOT, "out")
 CACHE = os.path.join(ROOT, "cache")
 ART_CACHE = os.path.join(CACHE, "a")
 TR_FILE = os.path.join(CACHE, "tr.json")
+ITEMS_FILE = os.path.join(CACHE, "items.json")
+SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")   # published site, used if the cache was lost
+KEEP_DAYS = 5
+MAX_PER_SOURCE = 200
 
 MAX_ITEMS_VI = 30
 MAX_ITEMS_FOREIGN = 20
@@ -35,6 +39,7 @@ def log(*a):
 
 
 _host_locks = {}
+_logged_hosts = set()
 _host_lock_guard = threading.Lock()
 
 
@@ -212,6 +217,11 @@ def load_article(item):
         art["parts"] = extract(html, item["l"])
     except Exception as e:
         art["err"] = str(e)[:100]
+    if not art["parts"]:
+        host = urllib.parse.urlsplit(item["l"]).hostname
+        if host not in _logged_hosts:
+            _logged_hosts.add(host)
+            log(f"  article failed ({host}): {art.get('err', 'no text found')}")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(art, f, ensure_ascii=False)
     return art
@@ -259,6 +269,36 @@ def load_feed(src):
     return items
 
 
+def load_archive(cats):
+    """Items kept from earlier runs: {source url: [items]}."""
+    if os.path.exists(ITEMS_FILE):
+        try:
+            with open(ITEMS_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    if not SITE_URL:
+        return {}
+    # cache lost: rebuild from the published site
+    arch = {}
+    try:
+        data = json.loads(http_get(SITE_URL + "/data.json?x=" + str(int(time.time()))))
+        for c in data.get("cats", []):
+            if not c.get("file"):
+                continue
+            try:
+                items = json.loads(http_get(SITE_URL + "/" + c["file"] + "?x=" + str(int(time.time()))))["items"]
+            except Exception:
+                continue
+            for it in items:
+                if it.get("su"):
+                    arch.setdefault(it["su"], []).append(it)
+        log(f"archive restored from site: {sum(len(v) for v in arch.values())} items")
+    except Exception as e:
+        log("no archive:", str(e)[:80])
+    return arch
+
+
 def main():
     os.makedirs(ART_CACHE, exist_ok=True)
     if os.path.exists(TR_FILE):
@@ -281,26 +321,59 @@ def main():
     with ThreadPoolExecutor(8) as ex:
         list(ex.map(get, srcs.values()))
 
-    all_items = {it["a"]: it for lst in feeds.values() for it in lst}
-    log(f"articles: {len(all_items)}")
+    # ---- merge with the archive: keep news for KEEP_DAYS days
+    archive = load_archive(cats)
+    now_ms = int(time.time() * 1000)
+    cutoff = now_ms - KEEP_DAYS * 86400 * 1000
+    merged = {}
+    for url in srcs:
+        fresh = feeds.get(url, [])
+        old = {it["l"]: it for it in archive.get(url, [])}
+        lst, seen = [], set()
+        for it in fresh:
+            prev = old.get(it["l"])
+            if prev:                      # keep translation / first-seen time from before
+                for k in ("ot", "tr", "fs", "i"):
+                    if prev.get(k) and not (k == "i" and it.get("i")):
+                        it[k] = prev[k]
+                if prev.get("tr"):
+                    it["t"], it["d"] = prev["t"], prev["d"]
+            it.setdefault("fs", now_ms)
+            if not it["tm"]:
+                it["tm"] = it["fs"]
+            it["su"] = url
+            lst.append(it); seen.add(it["l"])
+        for it in archive.get(url, []):
+            if it["l"] not in seen and (it.get("tm") or it.get("fs", 0)) >= cutoff:
+                it["su"] = url
+                lst.append(it); seen.add(it["l"])
+        lst.sort(key=lambda x: -x["tm"])
+        merged[url] = lst[:MAX_PER_SOURCE]
+
+    all_items = {it["a"]: it for lst in merged.values() for it in lst}
+    log(f"articles: {len(all_items)} (kept {KEEP_DAYS} days)")
     with ThreadPoolExecutor(12) as ex:
         arts = dict(zip(all_items.keys(), ex.map(load_article, all_items.values())))
 
-    # translate foreign titles/summaries
-    for url, lst in feeds.items():
+    # translate foreign titles/summaries that are not translated yet (newest first)
+    for url, lst in merged.items():
         if not srcs[url].get("tr"):
             continue
-        res = translate_all([x for it in lst for x in (it["t"], it["d"])])
-        for k, it in enumerate(lst):
+        need = [it for it in lst if not it.get("tr")]
+        for it in lst:
+            it["f"] = 1               # foreign: the page may translate the body
+        if not need:
+            continue
+        res = translate_all([x for it in need for x in (it["t"], it["d"])])
+        for k, it in enumerate(need):
             vt, vd = res[2 * k], res[2 * k + 1]
             if vt:
                 it["ot"] = it["t"]; it["t"] = vt; it["tr"] = 1
-            if vd:
-                it["d"] = vd
-            it["f"] = 1   # foreign: reader may translate the body
+                if vd:
+                    it["d"] = vd
 
     # translate foreign article bodies (best effort; the page translates what is missing)
-    for url, lst in feeds.items():
+    for url, lst in merged.items():
         if not srcs[url].get("tr"):
             continue
         for it in lst:
@@ -318,29 +391,40 @@ def main():
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
     os.makedirs(os.path.join(OUT, "a"))
+    os.makedirs(os.path.join(OUT, "c"))
     for name in os.listdir(os.path.join(ROOT, "site")):
         shutil.copy(os.path.join(ROOT, "site", name), OUT)
     for a, art in arts.items():
         if art.get("parts"):
-            all_items[a]["c"] = 1   # has content
-            if not all_items[a]["i"]:
-                img = next((pt["v"] for pt in art["parts"] if pt["t"] == "img"), "")
-                all_items[a]["i"] = img
             with open(os.path.join(OUT, "a", a + ".json"), "w", encoding="utf-8") as f:
                 json.dump({"parts": art["parts"], "vi": art.get("vi")}, f, ensure_ascii=False)
-    data = {"generated": int(time.time() * 1000), "errors": errors, "cats": []}
-    for c in cats:
+    for lst in merged.values():          # the same article can sit in two sources
+        for it in lst:
+            art = arts.get(it["a"]) or {}
+            if art.get("parts"):
+                it["c"] = 1   # has content
+                if not it["i"]:
+                    it["i"] = next((pt["v"] for pt in art["parts"] if pt["t"] == "img"), "")
+            else:
+                it.pop("c", None)
+    data = {"generated": now_ms, "errors": errors, "keepDays": KEEP_DAYS, "cats": []}
+    for ci, c in enumerate(cats):
         seen, items = set(), []
         for s in c["sources"]:
-            for it in feeds.get(s["url"], []):
+            for it in merged.get(s["url"], []):
                 if it["l"] not in seen:
                     seen.add(it["l"]); items.append(it)
         items.sort(key=lambda x: -x["tm"])
-        data["cats"].append({"name": c["name"], "sources": [s["name"] for s in c["sources"]], "items": items})
+        with open(os.path.join(OUT, "c", f"{ci}.json"), "w", encoding="utf-8") as f:
+            json.dump({"generated": now_ms, "items": items}, f, ensure_ascii=False, separators=(",", ":"))
+        data["cats"].append({"name": c["name"], "sources": [s["name"] for s in c["sources"]],
+                             "file": f"c/{ci}.json", "count": len(items)})
     with open(os.path.join(OUT, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
 
-    # ---- prune cache to what is still in the feeds
+    # ---- save archive, prune cache to what is still kept
+    with open(ITEMS_FILE, "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False)
     for name in os.listdir(ART_CACHE):
         if name[:-5] not in all_items:
             os.remove(os.path.join(ART_CACHE, name))
